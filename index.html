@@ -228,6 +228,23 @@ nav button.on::before{content:"";position:absolute;top:0;left:28%;right:28%;heig
 .hbar .bar{flex:1}
 .hbar .v{width:48px;text-align:right;color:var(--text-sub);font-family:var(--font-num);font-weight:bold}
 
+/* ---- 予定のカレンダー ---- */
+.calhead{display:flex;align-items:center;justify-content:space-between;margin:12px 0 8px}
+.calhead b{font-size:var(--font-large);font-family:var(--font-num);font-weight:900}
+.calhead button{width:44px;height:44px;border-radius:50%;background:var(--bg-card-light);font-size:20px}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.calgrid .wd{text-align:center;font-size:11px;color:var(--text-muted);font-weight:bold;padding:2px 0}
+.calgrid .wd.sun{color:#ff8a9a}.calgrid .wd.sat{color:#7fb2ff}
+.cday{min-height:54px;border-radius:var(--radius-small);background:var(--bg-card-light);padding:4px 2px;text-align:center;font-family:var(--font-num);font-weight:bold;font-size:14px;border:2px solid transparent}
+.cday.out{opacity:.3}
+.cday.today{border-color:var(--color-barca-blue)}
+.cday.sel{border-color:var(--color-gold);background:rgba(237,187,0,.12)}
+.dots{display:flex;flex-wrap:wrap;justify-content:center;gap:3px;margin-top:4px}
+.dot{width:7px;height:7px;border-radius:50%}
+.dot.team{background:#3D8BFF}.dot.match{background:#E0306A}.dot.lesson{background:var(--color-purple)}.dot.self{background:var(--color-gold)}.dot.rest{background:var(--color-gray)}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;font-size:11px;color:var(--text-sub)}
+.legend span{display:inline-flex;align-items:center;gap:4px}
+
 /* ---- 提案 ---- */
 .tip{display:flex;gap:10px;padding:12px;border-radius:var(--radius-medium);background:var(--bg-card-light);margin-top:var(--space-sm);align-items:center}
 .tip .e{font-size:22px}
@@ -307,12 +324,21 @@ nav button.on::before{content:"";position:absolute;top:0;left:28%;right:28%;heig
   <!-- 予定 -->
   <section class="page" id="p-plan">
     <div class="card"><h2>📅 予定 <span class="more" id="planSrc"></span></h2>
-      <div class="seg" id="planRange"><button data-r="14" class="on">2週間</button><button data-r="31">1か月</button><button data-r="-30">過去</button></div>
-      <div id="planList"></div>
+      <div class="seg" id="planView"><button data-v="cal" class="on">カレンダー</button><button data-v="list">リスト</button></div>
+      <div id="calBox">
+        <div class="calhead"><button id="calPrev">‹</button><b id="calTitle"></b><button id="calNext">›</button></div>
+        <div class="calgrid" id="calGrid"></div>
+        <div class="legend"><span><i class="dot team"></i>チーム</span><span><i class="dot match"></i>試合</span><span><i class="dot lesson"></i>公文など</span><span><i class="dot self"></i>自主練</span><span><i class="dot rest"></i>休み</span></div>
+        <div id="calDay"></div>
+      </div>
+      <div id="listBox" class="hide">
+        <div class="seg" id="planRange" style="margin-top:10px"><button data-r="14" class="on">2週間</button><button data-r="31">1か月</button><button data-r="-30">過去</button></div>
+        <div id="planList"></div>
+      </div>
     </div>
-    <button class="btn blue only-player" id="btnAddEvent">＋ 自分の予定を入れる</button>
+    <button class="btn blue only-player" id="btnAddEvent">＋ 予定を入れる</button>
     <div class="row" style="margin-top:10px"><button class="btn ghost small" id="btnShowHidden">外した予定も見る</button><button class="btn ghost small" id="btnRule">出ない予定のルール</button></div>
-    <p class="muted" style="margin-top:10px">チームの予定はチームのカレンダーから自動で入ります。通知はGoogleカレンダーのアプリから届きます。</p>
+    <p class="muted" style="margin-top:10px">チームの予定はチームのカレンダーから自動で入ります。チームの予定はタップすると「休み」にしたり、自分用に時間やメモを変えたりできます。</p>
   </section>
 
   <!-- 記録 -->
@@ -568,7 +594,8 @@ function statsAll(){
 /* チームの予定のうち、選手が出ないものを外すルール（家族で共有） */
 const RULE_ID='cfg-team';
 function teamRule(){
-  return Object.assign({skipWeekdays:[2], minAge:11, skipKeys:[], keepKeys:[]}, (S.items[RULE_ID]&&!S.items[RULE_ID].deleted)?S.items[RULE_ID]:{});
+  const r=Object.assign({skipWeekdays:[2], minAge:11, skipKeys:[], keepKeys:[], overrides:{}}, (S.items[RULE_ID]&&!S.items[RULE_ID].deleted)?JSON.parse(JSON.stringify(S.items[RULE_ID])):{});
+  r.overrides=r.overrides||{}; return r;
 }
 function saveRule(r){ put(Object.assign({id:RULE_ID,type:'config'},r)); }
 function ages(title){
@@ -596,12 +623,19 @@ function events(from,to,opt){
     if(end<from || t.date>to) return;
     const why=teamSkipReason(t);
     if(why && !(opt&&opt.withHidden)) return;
-    list.push(Object.assign({src:'team',hidden:why},t));
+    const ov=teamRule().overrides[teamKey(t)];
+    const x=Object.assign({src:'team',hidden:why},t);
+    if(ov){ ['start','end','memo','place'].forEach(k=>{ if(ov[k]) x[k]=ov[k]; }); if(ov.start) x.allDay=false; x.changed=true; }
+    list.push(x);
   });
   all('event').forEach(e=>{
     if(e.repeat){ // 毎週くり返し
       let d=e.date; const end=e.until||(e.forever?to:addDays(e.date,7*12));
-      while(d<=to && d<=end){ if(d>=from) list.push(Object.assign({},e,{date:d,src:'self',_base:e.id})); d=addDays(d,7); }
+      while(d<=to && d<=end){
+        const off=(e.skipDates||[]).includes(d);
+        if(d>=from && (!off || (opt&&opt.withHidden))) list.push(Object.assign({},e,{date:d,src:'self',_base:e.id,hidden:off?'この日は休み':''}));
+        d=addDays(d,7);
+      }
     } else if(e.date>=from && e.date<=to) list.push(Object.assign({src:'self'},e));
   });
   return list.sort((a,b)=>(a.date+(a.start||'00:00')).localeCompare(b.date+(b.start||'00:00')));
@@ -695,6 +729,7 @@ function todaySlot(){
    ========================================================= */
 function render(){
   if(!S.cfg) return;
+  EVREG=[];
   document.body.classList.toggle('parent', !isPlayer());
   document.querySelectorAll('.only-player').forEach(el=>el.classList.toggle('hide',!isPlayer()));
   $('hdWho').textContent = (S.cfg.player||'')+(S.cfg.number?' #'+S.cfg.number:'')+' ・ '+md(today());
@@ -796,16 +831,58 @@ function eventRow(e){
   if(e.hidden) kind='rest';
   const label = {team:'チーム',self:'自主練',match:'試合',lesson:'習い事',rest:'休み'}[kind];
   const time = e.allDay?(e.endDate&&e.endDate>e.date?'〜'+md(e.endDate):'終日'):((e.start||'')+(e.end?'〜'+e.end:''));
-  const click = e.src==='self' ? (isPlayer()?` onclick="openEvent('${e._base||e.id}')"`:'') : ` onclick="openTeam('${esc(teamKey(e)).replace(/'/g,'&#39;')}')"`;
+  EVREG.push(e); const click=` onclick="evTap(${EVREG.length-1})"`;
   const icon = e.kind==='lesson'?'📚':kind==='match'?'🏆':kind==='team'?'👥':'⭐';
   return `<div class="item"${click} style="${e.hidden?'opacity:.5':''}"><div class="ic ${kind}">${e.hidden?'💤':icon}</div><div class="body">
     <div class="t">${esc(e.title)}</div><div class="s"><span class="tag ${kind}">${label}</span>${md(e.date)} ${esc(time)}${e.place?' ・ '+esc(e.place):''}</div>
-    ${e.hidden?`<div class="s">${esc(e.hidden)}</div>`:''}
+    ${e.hidden?`<div class="s">${esc(e.hidden)}</div>`:''}${e.changed?`<div class="s">✏️ 自分用に変更</div>`:''}
     ${e.memo?`<div class="s">${esc(e.memo)}</div>`:''}</div></div>`;
 }
 
+let EVREG=[];
+function evTap(n){
+  const e=EVREG[n]; if(!e) return;
+  if(e.src==='team') openTeam(teamKey(e));
+  else if(isPlayer()) openEvent(e._base||e.id, e.date);
+  else if(e.kind==='match'||isMatchLike(e.title)) openSheet(`<h3>${esc(e.title)}<button onclick="closeSheet()">✕</button></h3><p class="muted">${md(e.date)}</p>`);
+}
+function matchBtn(e){ // 試合の日以降なら「ふり返りを書く」
+  if(!isPlayer() || !(e.kind==='match'||isMatchLike(e.title)) || e.date>today()) return '';
+  const done=all('match').find(m=>m.date===e.date && (m.event===e.title||!m.event));
+  return done? `<button class="btn ghost" style="margin-top:8px" onclick="closeSheet();setTimeout(()=>openMatch('${done.id}'),250)">📋 書いたふり返りを見る</button>`
+    : `<button class="btn" style="margin-top:8px" onclick="closeSheet();setTimeout(()=>openMatch(null,{date:'${e.date}',event:${esc(JSON.stringify(e.title))}}),250)">📋 この試合のふり返りを書く</button>`;
+}
+let planView='cal', calMonth=today().slice(0,7), selDay=today();
+function renderCal(){
+  const [y,m]=calMonth.split('-').map(Number);
+  $('calTitle').textContent=y+'年'+m+'月';
+  const first=calMonth+'-01', start=addDays(first,-((new Date(first+'T00:00').getDay()+6)%7));
+  const evs=events(start,addDays(start,41),{withHidden:true});
+  const byDay={}; evs.forEach(e=>{
+    const kind=e.hidden?'rest':e.src==='team'?(isMatchLike(e.title)?'match':'team'):(e.kind==='match'?'match':e.kind==='lesson'?'lesson':'self');
+    // 何日かにまたがる予定は毎日に点を出す
+    let d=e.date; const end=(e.endDate&&e.endDate>e.date)?e.endDate:e.date;
+    while(d<=end){ (byDay[d]=byDay[d]||[]).push(kind); d=addDays(d,1); }
+  });
+  all('practice').forEach(p=>{ (byDay[p.date]=byDay[p.date]||[]); if(!byDay[p.date].includes('done')) byDay[p.date].push('done'); });
+  let h=['月','火','水','木','金','土','日'].map((w,i)=>`<div class="wd ${i===6?'sun':i===5?'sat':''}">${w}</div>`).join('');
+  for(let i=0;i<42;i++){
+    const d=addDays(start,i); if(i>=35 && d.slice(0,7)!==calMonth) break;
+    const ks=(byDay[d]||[]).filter(k=>k!=='done'&&(showHidden||k!=='rest'));
+    h+=`<button class="cday ${d.slice(0,7)!==calMonth?'out':''} ${d===today()?'today':''} ${d===selDay?'sel':''}" onclick="pickDay('${d}')">${+d.slice(8)}
+      <div class="dots">${ks.slice(0,4).map(k=>`<i class="dot ${k}"></i>`).join('')}${(byDay[d]||[]).includes('done')?'<span style="font-size:9px">✅</span>':''}</div></button>`;
+  }
+  $('calGrid').innerHTML=h;
+  const list=events(selDay,selDay,{withHidden:showHidden}); // 何日かにまたがる予定も入る
+  $('calDay').innerHTML=`<div class="daylabel">${md(selDay)}${selDay===today()?' きょう':''}</div>`+
+    (list.length? list.map(eventRow).join('') : '<div class="empty">予定はありません</div>')+
+    (isPlayer()?`<button class="btn ghost small" style="margin-top:8px" onclick="openEvent(null,'${selDay}')">＋ この日に予定を入れる</button>`:'');
+}
+function pickDay(d){ selDay=d; renderCal(); }
 let planRange=14;
 function renderPlan(){
+  $('calBox').classList.toggle('hide',planView!=='cal'); $('listBox').classList.toggle('hide',planView!=='list');
+  if(planView==='cal') renderCal();
   const t=today();
   const o={withHidden:showHidden};
   const list = planRange>0 ? events(t, addDays(t,planRange), o) : events(addDays(t,planRange), addDays(t,-1), o).reverse();
@@ -964,9 +1041,9 @@ function celebrate(before){
 }
 
 // ---- 試合のふり返り ----
-function openMatch(id){
+function openMatch(id, pre){
   if(id && !isPlayer()){ openStamp(id); return; }
-  const x = id? S.items[id] : {date:today(),opp:'',event:'',us:'',them:'',min:'',pos:'',goals:'',assists:'',rate:3,good:'',bad:'',next:''};
+  const x = id? S.items[id] : Object.assign({date:today(),opp:'',event:'',us:'',them:'',min:'',pos:'',goals:'',assists:'',rate:3,good:'',bad:'',next:''}, pre||{});
   // 直近のチーム予定から大会名を候補に
   const sug = events(addDays(today(),-3), today()).filter(e=>isMatchLike(e.title)).map(e=>e.title);
   openSheet(`<h3>${id?'ふり返りを直す':'試合をふり返る'}<button onclick="closeSheet()">✕</button></h3>
@@ -1014,9 +1091,14 @@ function openStamp(id){
 }
 
 // ---- 自分の予定 ----
-function openEvent(id){
-  const x = id? S.items[id] : {date:today(),start:'17:00',end:'18:00',title:'',kind:'self',place:'',memo:'',repeat:false,until:''};
-  openSheet(`<h3>${id?'予定を直す':'自分の予定を入れる'}<button onclick="closeSheet()">✕</button></h3>
+function openEvent(id, onDate){
+  const x = id? S.items[id] : {date:onDate||today(),start:'17:00',end:'18:00',title:'',kind:'self',place:'',memo:'',repeat:false,until:''};
+  const inst = id && x.repeat && onDate ? onDate : '';
+  const off = inst && (x.skipDates||[]).includes(inst);
+  openSheet(`<h3>${id?'予定を直す':'予定を入れる'}<button onclick="closeSheet()">✕</button></h3>
+    ${inst?`<div class="card" style="box-shadow:none;margin:6px 0 4px"><div class="muted">${md(inst)} の${esc(x.title)}</div>
+      <button class="btn ${off?'gold':'ghost'}" style="margin-top:8px" onclick="skipOne('${id}','${inst}',${off?'false':'true'})">${off?'この日はやる（元に戻す）':'この日だけ休み'}</button>
+      ${matchBtn(Object.assign({},x,{date:inst}))}</div><p class="muted">下を直すと、くり返しの全部の日が変わります。</p>`:(id?matchBtn(x):'')}
     <label>種類</label><div class="seg" id="eKind"><button data-k="self" class="${x.kind==='self'||!x.kind?'on':''}">自主練・その他</button><button data-k="lesson" class="${x.kind==='lesson'?'on':''}">習い事</button><button data-k="match" class="${x.kind==='match'?'on':''}">試合</button></div>
     <label>タイトル</label><input id="eTitle" value="${esc(x.title)}" placeholder="公園で自主練">
     <div class="quick">${['公園で自主練','家でボールタッチ','走り込み','スクール'].map(t=>`<button onclick="$('eTitle').value='${t}'">${t}</button>`).join('')}</div>
@@ -1028,7 +1110,7 @@ function openEvent(id){
     <label>メモ</label><textarea id="eMemo">${esc(x.memo)}</textarea>
     <p class="muted">${online()?'Googleカレンダー「'+esc(S.cfg.player)+'のサッカー」にも入り、通知が届きます。':'共有の設定をすると、Googleカレンダーにも入って通知が届きます。'}</p>
     <button class="btn gold" id="eSave">保存</button>
-    ${id?`<button class="btn danger" style="margin-top:8px" onclick="if(confirm('この予定を消しますか？')){del('${id}');closeSheet()}">消す</button>`:''}`);
+    ${id?`<button class="btn danger" style="margin-top:8px" onclick="if(confirm('${x.repeat?'くり返しの全部の日を消しますか？':'この予定を消しますか？'}')){del('${id}');closeSheet()}">${x.repeat?'くり返しを全部消す':'消す'}</button>`:''}`);
   segBind('eKind');
   $('eSave').onclick=()=>{
     if(!val('eTitle')){ toast('タイトルを入れてね'); return; }
@@ -1039,17 +1121,42 @@ function openEvent(id){
   };
 }
 
-// ---- チームの予定（出る／休み） ----
+function skipOne(id,d,skip){
+  const e=S.items[id]; e.skipDates=(e.skipDates||[]).filter(x=>x!==d && x>=addDays(today(),-60));
+  if(skip) e.skipDates.push(d);
+  put(e); closeSheet(); toast(skip?md(d)+'は休みにしました':'元に戻しました');
+}
+// ---- チームの予定（出る／休み／自分用に変える） ----
 function openTeam(key){
   const t=(S.team||[]).find(x=>teamKey(x)===key); if(!t) return;
-  const why=teamSkipReason(t);
+  const why=teamSkipReason(t); const ov=teamRule().overrides[key]||{};
+  if(!isPlayer()){ openSheet(`<h3>${esc(t.title)}<button onclick="closeSheet()">✕</button></h3><p class="muted">${md(t.date)} ${t.allDay?'':esc((ov.start||t.start)+'〜'+(ov.end||t.end))}</p>${ov.memo?`<p>${esc(ov.memo)}</p>`:''}${why?'<p>休み（'+esc(why)+'）</p>':''}`); return; }
   openSheet(`<h3>${esc(t.title)}<button onclick="closeSheet()">✕</button></h3>
     <p class="muted">${md(t.date)}${t.endDate&&t.endDate>t.date?'〜'+md(t.endDate):''} ${t.allDay?'':esc((t.start||'')+'〜'+(t.end||''))}${t.place?' ・ '+esc(t.place):''}</p>
     ${t.desc?`<p style="white-space:pre-wrap;font-size:13px">${esc(t.desc)}</p>`:''}
     <p>${why?'今は「休み」として外しています（'+esc(why)+'）。':'今は「出る」予定として表示しています。'}</p>
-    ${why?`<button class="btn gold" onclick="teamToggle('${esc(key).replace(/'/g,'&#39;')}',false)">この日は出る</button>`
-         :`<button class="btn ghost" onclick="teamToggle('${esc(key).replace(/'/g,'&#39;')}',true)">この日は休み</button>`}`);
+    <div id="tBtns"></div>
+    ${matchBtn(t)}
+    <label>自分用に変える（チームのカレンダーは変わりません）</label>
+    <div class="grid2"><div><label>はじまり</label><input type="time" id="tStart" value="${esc(ov.start||t.start||'')}"></div><div><label>おわり</label><input type="time" id="tEnd" value="${esc(ov.end||t.end||'')}"></div></div>
+    <label>場所</label><input id="tPlace" value="${esc(ov.place||t.place||'')}">
+    <label>メモ（持ち物など）</label><textarea id="tMemo">${esc(ov.memo||'')}</textarea>
+    <button class="btn gold" style="margin-top:12px" id="tSave">自分用に保存</button>
+    ${Object.keys(ov).length?`<button class="btn ghost" style="margin-top:8px" id="tReset">チームの予定どおりに戻す</button>`:''}`);
+  const b=document.createElement('button'); b.className='btn '+(why?'':'ghost'); b.style.marginTop='4px';
+  b.textContent=why?'この日は出る':'この日は休み'; b.onclick=()=>teamToggle(key,!why); $('tBtns').appendChild(b);
+  $('tSave').onclick=()=>{
+    const r=teamRule(); const o={};
+    if(val('tStart')&&val('tStart')!==t.start) o.start=val('tStart');
+    if(val('tEnd')&&val('tEnd')!==t.end) o.end=val('tEnd');
+    if(val('tPlace')&&val('tPlace')!==t.place) o.place=val('tPlace');
+    if(val('tMemo')) o.memo=val('tMemo');
+    if(Object.keys(o).length) r.overrides[key]=o; else delete r.overrides[key];
+    cleanOverrides(r); saveRule(r); closeSheet(); toast('自分用に保存しました');
+  };
+  if($('tReset')) $('tReset').onclick=()=>{ const r=teamRule(); delete r.overrides[key]; saveRule(r); closeSheet(); toast('元に戻しました'); };
 }
+function cleanOverrides(r){ const old=addDays(today(),-60); Object.keys(r.overrides).forEach(k=>{ if(k<old) delete r.overrides[k]; }); }
 function teamToggle(key,skip){
   const r=teamRule();
   r.skipKeys=r.skipKeys.filter(k=>k!==key); r.keepKeys=r.keepKeys.filter(k=>k!==key);
@@ -1195,7 +1302,10 @@ function segSet(id,attr,v){ $(id).querySelectorAll('button').forEach(b=>b.classL
 
 bindGo(document);
 $('fab').onclick=()=>{ const p=document.querySelector('.page.on').id; p==='p-log'&&logKind==='match'?openMatch():openPractice(); };
-$('btnAddEvent').onclick=()=>openEvent();
+$('btnAddEvent').onclick=()=>openEvent(null, planView==='cal'?selDay:today());
+$('planView').querySelectorAll('button').forEach(b=>b.onclick=()=>{ planView=b.dataset.v; segSet('planView','v',planView); renderPlan(); });
+$('calPrev').onclick=()=>{ const [y,m]=calMonth.split('-').map(Number); const d=new Date(y,m-2,1); calMonth=d.getFullYear()+'-'+pad(d.getMonth()+1); renderCal(); };
+$('calNext').onclick=()=>{ const [y,m]=calMonth.split('-').map(Number); const d=new Date(y,m,1); calMonth=d.getFullYear()+'-'+pad(d.getMonth()+1); renderCal(); };
 $('btnShowHidden').onclick=()=>{ showHidden=!showHidden; $('btnShowHidden').textContent=showHidden?'外した予定を隠す':'外した予定も見る'; renderPlan(); };
 $('btnRule').onclick=()=>openRule();
 $('btnAddGoal').onclick=()=>openGoal();
