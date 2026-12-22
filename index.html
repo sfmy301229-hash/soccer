@@ -336,7 +336,7 @@ nav button.on::before{content:"";position:absolute;top:0;left:28%;right:28%;heig
         <div id="planList"></div>
       </div>
     </div>
-    <button class="btn blue only-player" id="btnAddEvent">＋ 予定を入れる</button>
+    <button class="btn blue" id="btnAddEvent">＋ 予定を入れる</button>
     <div class="row" style="margin-top:10px"><button class="btn ghost small" id="btnShowHidden">外した予定も見る</button><button class="btn ghost small" id="btnRule">出ない予定のルール</button></div>
     <p class="muted" style="margin-top:10px">チームの予定はチームのカレンダーから自動で入ります。チームの予定はタップすると「休み」にしたり、自分用に時間やメモを変えたりできます。</p>
   </section>
@@ -594,8 +594,8 @@ function statsAll(){
 /* チームの予定のうち、選手が出ないものを外すルール（家族で共有） */
 const RULE_ID='cfg-team';
 function teamRule(){
-  const r=Object.assign({skipWeekdays:[2], minAge:11, skipKeys:[], keepKeys:[], overrides:{}}, (S.items[RULE_ID]&&!S.items[RULE_ID].deleted)?JSON.parse(JSON.stringify(S.items[RULE_ID])):{});
-  r.overrides=r.overrides||{}; return r;
+  const r=Object.assign({skipWeekdays:[2], minAge:11, skipKeys:[], keepKeys:[], removedKeys:[], overrides:{}}, (S.items[RULE_ID]&&!S.items[RULE_ID].deleted)?JSON.parse(JSON.stringify(S.items[RULE_ID])):{});
+  r.overrides=r.overrides||{}; r.removedKeys=r.removedKeys||[]; return r;
 }
 function saveRule(r){ put(Object.assign({id:RULE_ID,type:'config'},r)); }
 function ages(title){
@@ -607,6 +607,7 @@ function ages(title){
 const teamKey = t=> t.date+'|'+t.title;
 function teamSkipReason(t){
   const r=teamRule(), k=teamKey(t);
+  if(r.removedKeys.includes(k)) return '消した予定';
   if(r.keepKeys.includes(k)) return '';
   if(r.skipKeys.includes(k)) return '個別に休み';
   const a=ages(t.title);
@@ -842,9 +843,9 @@ function eventRow(e){
 let EVREG=[];
 function evTap(n){
   const e=EVREG[n]; if(!e) return;
+  // 予定は選手も見守る人も、追加・直し・休み・消すができる
   if(e.src==='team') openTeam(teamKey(e));
-  else if(isPlayer()) openEvent(e._base||e.id, e.date);
-  else if(e.kind==='match'||isMatchLike(e.title)) openSheet(`<h3>${esc(e.title)}<button onclick="closeSheet()">✕</button></h3><p class="muted">${md(e.date)}</p>`);
+  else openEvent(e._base||e.id, e.date);
 }
 function matchBtn(e){ // 試合の日以降なら「ふり返りを書く」
   if(!isPlayer() || !(e.kind==='match'||isMatchLike(e.title)) || e.date>today()) return '';
@@ -876,7 +877,7 @@ function renderCal(){
   const list=events(selDay,selDay,{withHidden:showHidden}); // 何日かにまたがる予定も入る
   $('calDay').innerHTML=`<div class="daylabel">${md(selDay)}${selDay===today()?' きょう':''}</div>`+
     (list.length? list.map(eventRow).join('') : '<div class="empty">予定はありません</div>')+
-    (isPlayer()?`<button class="btn ghost small" style="margin-top:8px" onclick="openEvent(null,'${selDay}')">＋ この日に予定を入れる</button>`:'');
+    `<button class="btn ghost small" style="margin-top:8px" onclick="openEvent(null,'${selDay}')">＋ この日に予定を入れる</button>`;
 }
 function pickDay(d){ selDay=d; renderCal(); }
 let planRange=14;
@@ -1129,8 +1130,7 @@ function skipOne(id,d,skip){
 // ---- チームの予定（出る／休み／自分用に変える） ----
 function openTeam(key){
   const t=(S.team||[]).find(x=>teamKey(x)===key); if(!t) return;
-  const why=teamSkipReason(t); const ov=teamRule().overrides[key]||{};
-  if(!isPlayer()){ openSheet(`<h3>${esc(t.title)}<button onclick="closeSheet()">✕</button></h3><p class="muted">${md(t.date)} ${t.allDay?'':esc((ov.start||t.start)+'〜'+(ov.end||t.end))}</p>${ov.memo?`<p>${esc(ov.memo)}</p>`:''}${why?'<p>休み（'+esc(why)+'）</p>':''}`); return; }
+  const why=teamSkipReason(t); const ov=teamRule().overrides[key]||{}; const removed=teamRule().removedKeys.includes(key);
   openSheet(`<h3>${esc(t.title)}<button onclick="closeSheet()">✕</button></h3>
     <p class="muted">${md(t.date)}${t.endDate&&t.endDate>t.date?'〜'+md(t.endDate):''} ${t.allDay?'':esc((t.start||'')+'〜'+(t.end||''))}${t.place?' ・ '+esc(t.place):''}</p>
     ${t.desc?`<p style="white-space:pre-wrap;font-size:13px">${esc(t.desc)}</p>`:''}
@@ -1142,9 +1142,17 @@ function openTeam(key){
     <label>場所</label><input id="tPlace" value="${esc(ov.place||t.place||'')}">
     <label>メモ（持ち物など）</label><textarea id="tMemo">${esc(ov.memo||'')}</textarea>
     <button class="btn gold" style="margin-top:12px" id="tSave">自分用に保存</button>
-    ${Object.keys(ov).length?`<button class="btn ghost" style="margin-top:8px" id="tReset">チームの予定どおりに戻す</button>`:''}`);
+    ${Object.keys(ov).length?`<button class="btn ghost" style="margin-top:8px" id="tReset">チームの予定どおりに戻す</button>`:''}
+    <button class="btn danger" style="margin-top:14px" id="tDel">${removed?'消した予定を元に戻す':'この予定を消す'}</button>
+    <p class="muted">消しても、チームのカレンダーからは消えません。このアプリの一覧に出なくなるだけです。「外した予定も見る」で見つけて、元に戻せます。</p>`);
+  $('tDel').onclick=()=>{
+    if(!removed && !confirm('この予定を一覧から消しますか？')) return;
+    const r=teamRule(); r.removedKeys=r.removedKeys.filter(k=>k!==key && k>=addDays(today(),-60));
+    if(!removed) r.removedKeys.push(key);
+    saveRule(r); closeSheet(); toast(removed?'元に戻しました':'消しました');
+  };
   const b=document.createElement('button'); b.className='btn '+(why?'':'ghost'); b.style.marginTop='4px';
-  b.textContent=why?'この日は出る':'この日は休み'; b.onclick=()=>teamToggle(key,!why); $('tBtns').appendChild(b);
+  b.textContent=why?'この日は出る':'この日は休み'; b.onclick=()=>teamToggle(key,!why); if(!removed) $('tBtns').appendChild(b);
   $('tSave').onclick=()=>{
     const r=teamRule(); const o={};
     if(val('tStart')&&val('tStart')!==t.start) o.start=val('tStart');
