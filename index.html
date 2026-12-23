@@ -228,6 +228,32 @@ nav button.on::before{content:"";position:absolute;top:0;left:28%;right:28%;heig
 .hbar .bar{flex:1}
 .hbar .v{width:48px;text-align:right;color:var(--text-sub);font-family:var(--font-num);font-weight:bold}
 
+/* ---- 課題カード ---- */
+.issue{display:flex;gap:12px;align-items:center;padding:12px;border-radius:var(--radius-medium);background:var(--bg-card-light);margin-top:var(--space-sm);border-left:4px solid var(--color-barca-red)}
+.issue .sc{width:46px;height:46px;border-radius:50%;flex:none;display:grid;place-items:center;font-family:var(--font-num);font-weight:900;font-size:20px;background:var(--gradient-barca)}
+.issue .sc.none{background:var(--bg-input);color:var(--text-muted);font-size:13px}
+.issue .b{flex:1;min-width:0}
+.issue .t{font-weight:900;font-size:15px}
+.issue .s{font-size:var(--font-small);color:var(--text-sub)}
+.trend{font-family:var(--font-num);font-weight:bold;color:var(--color-gold)}
+.rate5{display:flex;gap:6px}
+.rate5 button{flex:1;min-height:42px;border-radius:var(--radius-small);background:var(--bg-input);border:1px solid var(--border-color);font-family:var(--font-num);font-weight:900;font-size:17px;color:var(--text-sub)}
+.rate5 button.on{background:var(--gradient-barca);color:#fff;border-color:transparent}
+.skill{display:flex;align-items:center;gap:10px;margin-top:8px}
+.skill .n{width:92px;flex:none;font-size:13px;font-weight:bold}
+.skill .rate5{flex:1}
+.skill .rate5 button{min-height:38px;font-size:15px}
+.counter{display:flex;align-items:center;gap:10px}
+.counter button{width:44px;height:44px;border-radius:50%;background:var(--bg-card-light);font-size:22px;font-weight:900;border:1px solid var(--border-color)}
+.counter b{font-family:var(--font-num);font-size:26px;min-width:30px;text-align:center}
+.pickmatch{display:flex;flex-direction:column;gap:6px}
+.pickmatch button{text-align:left;padding:10px 12px;border-radius:var(--radius-medium);background:var(--bg-card-light);border:2px solid transparent;font-size:14px}
+.pickmatch button.on{border-color:var(--color-gold)}
+.pickmatch small{color:var(--text-sub)}
+.ichips{display:flex;flex-wrap:wrap;gap:6px}
+.ichips button{padding:8px 12px;border-radius:var(--radius-round);background:var(--bg-card-light);border:2px solid transparent;font-size:13px}
+.ichips button.on{border-color:var(--color-gold);background:rgba(237,187,0,.14)}
+
 /* ---- 予定のカレンダー ---- */
 .calhead{display:flex;align-items:center;justify-content:space-between;margin:12px 0 8px}
 .calhead b{font-size:var(--font-large);font-family:var(--font-num);font-weight:900}
@@ -313,6 +339,7 @@ nav button.on::before{content:"";position:absolute;top:0;left:28%;right:28%;heig
   <!-- ホーム -->
   <section class="page on" id="p-home">
     <div class="card hero-card" id="homeGoal"></div>
+    <div class="card accent" id="homeIssues"></div>
     <div class="stats" id="homeStats"></div>
     <div class="card only-player" id="homeQuick"></div>
     <div class="card" id="homeNews"></div>
@@ -360,6 +387,7 @@ nav button.on::before{content:"";position:absolute;top:0;left:28%;right:28%;heig
     <div class="card"><h2>🗓 練習した日（最近10週）</h2><div id="chHeat"></div></div>
     <div class="card"><h2>🏅 バッジ <span class="more" id="badgeCount"></span></h2><div class="badges" id="badgeList"></div></div>
     <div class="card"><h2>⚽ 試合の成績</h2><div id="matchStats"></div></div>
+    <div class="card"><h2>🛡 課題の点数の変化</h2><div id="issueGrow"></div></div>
   </section>
 </main>
 
@@ -454,6 +482,8 @@ const BADGES = [
   {id:'g1', tier:'bronze', e:'🎯', n:'小さな目標達成', f:s=>s.smallDone>=1},
   {id:'g5', tier:'silver', e:'🏆', n:'小さな目標5つ', f:s=>s.smallDone>=5},
   {id:'big', tier:'gold', e:'🥇', n:'大きな目標達成', f:s=>s.bigDone>=1},
+  {id:'iss1', tier:'silver', e:'🛡', n:'課題を克服', f:s=>s.issuesDone>=1},
+  {id:'iss3', tier:'gold', e:'🏰', n:'課題を3つ克服', f:s=>s.issuesDone>=3},
 ];
 
 /* =========================================================
@@ -585,6 +615,7 @@ function statsAll(){
     matches: all('match').length,
     smallDone: smalls.filter(s=>smallProgress(s)>=1).length,
     bigDone: all('goal').filter(g=>bigProgress(g)>=1).length,
+    issuesDone: all('issue').filter(i=>i.status==='done').length,
   };
 }
 
@@ -644,6 +675,83 @@ function events(from,to,opt){
 function isMatchLike(t){ return /カップ|大会|試合|リーグ|杯|vs|VS|交流|TRM|トレーニングマッチ|FES|フェス|決勝/.test(t||''); }
 
 /* =========================================================
+   課題カード（試合 → 練習 → 次の試合をつなぐ）
+   ========================================================= */
+const SKILLS=[{id:'touch',n:'ボールタッチ'},{id:'pass',n:'パス'},{id:'dribble',n:'ドリブル'},{id:'shoot',n:'シュート'},{id:'defend',n:'守備'},{id:'voice',n:'声かけ'}];
+function guessCat(text){ const h=KEYWORDS.find(([re])=>re.test(text||'')); return h?h[1]:''; }
+function activeIssues(){ return all('issue').filter(i=>i.status!=='done').sort((a,b)=>(a.created||'').localeCompare(b.created||'')); }
+function lastScore(i){ const sc=(i.scores||[]); return sc.length? sc[sc.length-1].score : null; }
+function issueSince(i){ // 最後に点数をつけた試合（なければ課題ができた日）から
+  const sc=i.scores||[]; return sc.length? sc[sc.length-1].date : (i.date||'');
+}
+function issuePractice(i){
+  const from=issueSince(i);
+  const ps=all('practice').filter(p=>p.date>=from && (p.issues||[]).includes(i.id));
+  return {n:ps.length, min:ps.reduce((a,p)=>a+(+p.min||0),0)};
+}
+function trendText(i){ const sc=(i.scores||[]).slice(-4).map(x=>x.score); return sc.length>1? sc.join('→') : ''; }
+function issueRow(i, tap){
+  const ls=lastScore(i), pr=issuePractice(i), c=CAT[i.cat];
+  return `<div class="issue" ${tap?`onclick="openIssue('${i.id}')"`:''}>
+    <div class="sc ${ls?'':'none'}">${ls||'未'}</div>
+    <div class="b"><div class="t">${c?c.e+' ':''}${esc(i.title)}</div>
+    ${i.next?`<div class="s">→ ${esc(i.next)}</div>`:''}
+    <div class="s">${i.status==='done'?'🛡 克服した！':`${i.scores&&i.scores.length?'前の試合から':'課題にしてから'} ${pr.n}回・${pr.min}分`}${trendText(i)?` ・ <span class="trend">${trendText(i)}</span>`:''}</div></div></div>`;
+}
+// 試合の「課題」1行につき1枚のカードにする（同じ試合から作り直すときは上書き）
+function makeIssues(m){
+  const lines=(m.bad||'').split(/\n/).map(x=>x.trim()).filter(Boolean).slice(0,3);
+  lines.forEach((ln,k)=>{
+    const id='iss-'+m.id+'-'+k;
+    const old=S.items[id];
+    if(old && !old.deleted){ if(old.title!==ln || old.next!==m.next){ old.title=ln; old.next=m.next||old.next; put(old); } return; }
+    put({id,type:'issue',title:ln,cat:guessCat(ln),next:m.next||'',status:'active',date:m.date,from:m.id,created:nowISO(),scores:[]});
+  });
+}
+function scoreIssue(i, date, matchId, score){
+  i.scores=(i.scores||[]).filter(x=>x.matchId!==matchId);
+  if(score) i.scores.push({date,matchId,score});
+  i.scores.sort((a,b)=>a.date.localeCompare(b.date));
+  const last2=i.scores.slice(-2);
+  let done=false;
+  if(i.status!=='done' && last2.length===2 && last2.every(x=>x.score===5)){ i.status='done'; i.doneAt=date; done=true; }
+  put(i); return done;
+}
+function openIssue(id){
+  const i=S.items[id];
+  if(!isPlayer()){ openSheet(`<h3>課題<button onclick="closeSheet()">✕</button></h3>${issueRow(i)}`); return; }
+  openSheet(`<h3>課題カード<button onclick="closeSheet()">✕</button></h3>
+    ${issueRow(i)}
+    <label>課題</label><input id="iTitle" value="${esc(i.title)}">
+    <label>関係する練習（練習を記録すると自動でこの課題につながります）</label>
+    <select id="iCat"><option value="">えらばない</option>${CATS.filter(c=>c.id!=='rest').map(c=>`<option value="${c.id}" ${i.cat===c.id?'selected':''}>${c.e} ${c.n}</option>`).join('')}</select>
+    <label>次にやること</label><textarea id="iNext">${esc(i.next||'')}</textarea>
+    ${(i.scores||[]).length?`<label>点数の記録</label><div class="muted">${i.scores.map(x=>md(x.date)+' '+x.score+'点').join(' ／ ')}</div>`:''}
+    <button class="btn gold" style="margin-top:14px" id="iSave">保存</button>
+    ${i.status==='done'?`<button class="btn ghost" style="margin-top:8px" id="iBack">まだ課題にもどす</button>`
+      :`<button class="btn" style="margin-top:8px" id="iDone">🛡 克服した！</button>`}
+    <button class="btn danger" style="margin-top:8px" id="iDel">この課題を消す</button>`);
+  $('iSave').onclick=()=>{ i.title=val('iTitle')||i.title; i.cat=$('iCat').value; i.next=val('iNext'); put(i); closeSheet(); toast('保存しました'); };
+  if($('iDone')) $('iDone').onclick=()=>{ const before=statsAll(); i.status='done'; i.doneAt=today(); put(i); closeSheet(); celebrate(before); };
+  if($('iBack')) $('iBack').onclick=()=>{ i.status='active'; put(i); closeSheet(); };
+  $('iDel').onclick=()=>{ if(confirm('この課題を消しますか？')){ del(id); closeSheet(); } };
+}
+function renderIssues(){
+  const ai=activeIssues();
+  const box=$('homeIssues');
+  if(!ai.length){
+    box.innerHTML=`<h2>🎯 今の課題</h2><div class="muted">試合のふり返りで「課題」を書くと、ここに出ます。練習とつながって、次の試合で点数をつけられます。</div>`;
+    return;
+  }
+  box.innerHTML=`<h2>🎯 今の課題 <span class="more">${ai.length>3?'ほか'+(ai.length-3)+'つ':''}</span></h2>`+ai.slice(0,3).map(i=>issueRow(i,true)).join('');
+}
+// 前に書いたふり返りの課題を、カードにする（1回だけ）
+function migrateIssues(){
+  if(!isPlayer()) return;
+  all('match').forEach(m=>{ if(m.bad && !m.issuesMade){ makeIssues(m); m.issuesMade=true; put(m); } });
+}
+
+/* =========================================================
    提案（記録から次の練習をすすめる・通信なし）
    ========================================================= */
 function tips(){
@@ -670,15 +778,13 @@ function tips(){
     const n = ps.filter(p=>p.cat===s.cat && p.date>=from14).length;
     if(n===0) out.push({e:'🎯',x:`目標「${s.title}」に関係する${CAT[s.cat].n}を、2週間やっていないよ。`,cat:s.cat});
   });
-  // 試合の課題から
-  const lm = all('match').sort((a,b)=>b.date.localeCompare(a.date))[0];
-  if(lm && lm.bad){
-    const hit = KEYWORDS.find(([re])=>re.test(lm.bad));
-    if(hit){
-      const n = ps.filter(p=>p.cat===hit[1] && p.date>=lm.date).length;
-      if(n<3) out.push({e:'📋',x:`試合の課題「${lm.bad.slice(0,24)}」には${CAT[hit[1]].n}がおすすめ。試合のあと${n}回やったよ。`,cat:hit[1]});
-    }
-  }
+  // 試合の次の日: ふり返りをすすめる
+  const ym = events(addDays(t,-2), addDays(t,-1)).find(e=>(e.kind==='match'||isMatchLike(e.title)) && !all('match').some(m=>m.date>=e.date));
+  if(ym) out.unshift({e:'📋',x:`${md(ym.date)}の「${ym.title}」をふり返ろう。課題を書くと練習につながるよ。`,match:ym});
+  // 課題から（練習が少ない課題を先に）
+  activeIssues().map(i=>({i,pr:issuePractice(i)})).sort((a,b)=>a.pr.n-b.pr.n).slice(0,1).forEach(({i,pr})=>{
+    if(pr.n<3) out.push({e:'🎯',x:`課題「${i.title}」の練習、${i.scores&&i.scores.length?'前の試合から':'まだ'}${pr.n}回。${i.next?'「'+i.next+'」をやってみよう。':''}`,cat:i.cat||'',issue:i.id});
+  });
   // かたより
   const from28 = addDays(t,-27);
   const recent = ps.filter(p=>p.date>=from28 && p.cat!=='team');
@@ -766,6 +872,7 @@ function renderHome(){
       <div class="title" style="font-size:var(--font-title)">目標をきめて、<br>毎日少しずつ。</div></div>
       ${isPlayer()?'<button class="btn gold" style="margin-top:14px;position:relative;width:auto;display:inline-block;padding:12px 20px" onclick="openGoal()">🎯 大きな目標をつくる</button>':''}`;
   }
+  renderIssues();
   const s = statsAll();
   const wk = all('practice').filter(p=>p.date>=weekStart(today())).reduce((a,p)=>a+(+p.min||0),0);
   $('homeStats').innerHTML = `
@@ -810,7 +917,8 @@ function renderHome(){
   const ev = events(today(), addDays(today(),7)).slice(0,4);
   $('homePlan').innerHTML = ev.length? ev.map(eventRow).join('') : '<div class="empty">1週間の予定はありません</div>';
   const tp = tips();
-  $('homeTips').innerHTML = tp.length? tp.map(t=>`<div class="tip"><div class="e">${t.e}</div><div class="x">${esc(t.x)}</div>${t.cat&&isPlayer()?`<button onclick="openPractice('${t.cat}')">記録する</button>`:''}</div>`).join('')
+  TIPREG=tp;
+  $('homeTips').innerHTML = tp.length? tp.map((t,k)=>`<div class="tip"><div class="e">${t.e}</div><div class="x">${esc(t.x)}</div>${isPlayer()&&t.match?`<button onclick="tipGo(${k})">ふり返る</button>`:t.cat&&isPlayer()?`<button onclick="tipGo(${k})">記録する</button>`:''}</div>`).join('')
     : '<div class="empty">いい調子！このまま続けよう</div>';
   const links=[];
   if(S.cfg.coachUrl) links.push(`<a class="btn blue" href="${esc(S.cfg.coachUrl)}" target="_blank" rel="noopener">🤖 コーチに相談する</a>`);
@@ -819,7 +927,10 @@ function renderHome(){
   $('homeLinks').innerHTML = `<div class="grid2">${links.join('')}</div>`;
   bindGo($('p-home'));
 }
+let TIPREG=[];
+function tipGo(k){ const t=TIPREG[k]; if(!t) return; if(t.match) openMatch(null,{date:t.match.date,event:t.match.title}); else openPractice(t.cat,null,t.issue); }
 function quickAdd(o){
+  if(!o.issues) o.issues=activeIssues().filter(i=>i.cat&&i.cat===o.cat).map(i=>i.id);
   const before=statsAll();
   put(Object.assign({id:uid(),type:'practice',created:nowISO(),date:today(),count:'',feel:'',note:''},o));
   celebrate(before);
@@ -899,8 +1010,9 @@ function reactsOf(id){
 function itemRow(x){
   if(x.type==='match'){
     return `<div class="item" onclick="openMatch('${x.id}')"><div class="ic match">🏆</div><div class="body">
-      <div class="t">${esc(x.opp||'試合')} ${x.us!==''&&x.us!=null?esc(x.us)+'-'+esc(x.them):''}</div>
-      <div class="s">${md(x.date)}${x.event?' ・ '+esc(x.event):''} ・ ${'⭐'.repeat(+x.rate||0)}</div>
+      <div class="t">${esc(x.event||x.opp||'試合')}${x.opp&&x.event?' vs '+esc(x.opp):''} ${x.us!==''&&x.us!=null?esc(x.us)+'-'+esc(x.them):''}</div>
+      <div class="s">${md(x.date)}${x.event&&x.opp?'':''}${+x.rate?' ・ 自分の点数 '+x.rate:''}${+x.goals?' ・ ⚽'+x.goals:''}</div>
+      ${x.skills&&Object.keys(x.skills).length?`<div class="s">${SKILLS.filter(k=>x.skills[k.id]).map(k=>k.n+' '+x.skills[k.id]).join(' ・ ')}</div>`:''}
       ${x.good?`<div class="s">◎ ${esc(x.good)}</div>`:''}${x.bad?`<div class="s">△ ${esc(x.bad)}</div>`:''}
       <div class="reacts">${reactsOf(x.id)}</div></div></div>`;
   }
@@ -990,8 +1102,11 @@ function renderGrow(){
     let wn=0,dr=0,ls=0,gl=0,as=0,rt=0;
     ms.forEach(m=>{ const u=+m.us, t=+m.them; if(m.us!==''&&m.us!=null){ if(u>t)wn++; else if(u===t)dr++; else ls++; } gl+=+m.goals||0; as+=+m.assists||0; rt+=+m.rate||0; });
     $('matchStats').innerHTML = `<div class="stats" style="margin-bottom:6px"><div class="stat"><b>${wn}-${dr}-${ls}</b><small>勝-分-負</small></div><div class="stat"><b>${gl}</b><small>ゴール</small></div><div class="stat"><b>${as}</b><small>アシスト</small></div></div>
-    <p class="muted">自己採点の平均 ⭐${(rt/ms.length).toFixed(1)}（${ms.length}試合）</p>`;
+    <p class="muted">自分の点数の平均 ${ms.filter(m=>+m.rate).length?(rt/ms.filter(m=>+m.rate).length).toFixed(1):'-'}（${ms.length}試合）</p>
+    ${SKILLS.map(k=>{ const v=ms.filter(m=>m.skills&&m.skills[k.id]).sort((a,b)=>a.date.localeCompare(b.date)).map(m=>m.skills[k.id]); return v.length?`<div class="hbar"><div class="n">${k.n}</div><div class="bar"><i style="width:${v[v.length-1]*20}%"></i></div><div class="v">${v.slice(-3).join('→')}</div></div>`:''; }).join('')}`;
   } else $('matchStats').innerHTML='<div class="empty">試合をふり返るとここに出ます</div>';
+  const iss=all('issue').sort((a,b)=>(a.status==='done')-(b.status==='done'));
+  $('issueGrow').innerHTML = iss.length? iss.map(i=>issueRow(i,true)).join('') : '<div class="empty">課題カードができるとここに出ます</div>';
 }
 
 /* =========================================================
@@ -1006,12 +1121,15 @@ function segPick(id,attr){ const b=$(id).querySelector('button.on'); return b?b.
 function segBind(id){ $(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{ $(id).querySelectorAll('button').forEach(x=>x.classList.remove('on')); b.classList.add('on'); }); }
 
 // ---- 練習 ----
-function openPractice(cat, id){
+function openPractice(cat, id, issueId){
   const x = id? S.items[id] : {date:today(), cat:cat||'', min:'', count:'', feel:'', note:''};
+  const ai = activeIssues();
+  let picked = new Set(id? (x.issues||[]) : ai.filter(i=>issueId? i.id===issueId : (cat&&i.cat===cat)).map(i=>i.id));
   if(id && !isPlayer()){ openStamp(id); return; }
   openSheet(`<h3>${id?'練習の記録を直す':'練習を記録'}<button onclick="closeSheet()">✕</button></h3>
     <label>何をした？</label>
     <div class="chips" id="fCat">${CATS.map(c=>`<button class="chip ${x.cat===c.id?'on':''}" data-c="${c.id}"><span>${c.e}</span>${c.n}</button>`).join('')}</div>
+    ${ai.length?`<label>どの課題のための練習？（自動でえらばれます）</label><div class="ichips" id="fIss">${ai.map(i=>`<button data-i="${i.id}" class="${picked.has(i.id)?'on':''}">🎯 ${esc(i.title)}</button>`).join('')}</div>`:''}
     <div class="grid2"><div><label>日にち</label><input type="date" id="fDate" value="${x.date}"></div>
     <div><label>時間（分）</label><input type="number" inputmode="numeric" id="fMin" value="${x.min||''}" placeholder="20"></div></div>
     <div class="quick">${[10,15,20,30,45,60,90].map(n=>`<button onclick="$('fMin').value=${n}">${n}分</button>`).join('')}</div>
@@ -1021,14 +1139,17 @@ function openPractice(cat, id){
     <label>ひとこと</label><textarea id="fNote" placeholder="左足で10本中7本できた など（友だちの名前は書かないでね）">${esc(x.note||'')}</textarea>
     <button class="btn gold" style="margin-top:14px" id="fSave">保存</button>
     ${id?`<button class="btn danger" style="margin-top:8px" onclick="if(confirm('この記録を消しますか？')){del('${id}');closeSheet()}">消す</button>`:''}`);
-  $('fCat').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{ $('fCat').querySelectorAll('.chip').forEach(z=>z.classList.remove('on')); b.classList.add('on'); });
+  const drawIss=()=>{ if($('fIss')) $('fIss').querySelectorAll('button').forEach(b=>b.classList.toggle('on',picked.has(b.dataset.i))); };
+  $('fCat').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{ $('fCat').querySelectorAll('.chip').forEach(z=>z.classList.remove('on')); b.classList.add('on');
+    if(!id){ ai.forEach(i=>{ if(i.cat===b.dataset.c) picked.add(i.id); }); drawIss(); } });
+  if($('fIss')) $('fIss').querySelectorAll('button').forEach(b=>b.onclick=()=>{ picked.has(b.dataset.i)?picked.delete(b.dataset.i):picked.add(b.dataset.i); drawIss(); });
   $('fFeel').querySelectorAll('button').forEach(b=>b.onclick=()=>{ $('fFeel').querySelectorAll('button').forEach(z=>z.classList.remove('on')); b.classList.add('on'); });
   $('fSave').onclick=()=>{
     const c=$('fCat').querySelector('.chip.on'); if(!c){ toast('練習の種類をえらんでね'); return; }
     const before = statsAll();
     const it = Object.assign(id?S.items[id]:{id:uid(),type:'practice',created:nowISO()}, {
       cat:c.dataset.c, date:val('fDate')||today(), min:+val('fMin')||0, count:val('fCount')?+val('fCount'):'',
-      feel:($('fFeel').querySelector('.on')||{}).dataset?.f||'', note:val('fNote')});
+      feel:($('fFeel').querySelector('.on')||{}).dataset?.f||'', note:val('fNote'), issues:[...picked]});
     put(it); closeSheet();
     celebrate(before);
   };
@@ -1044,33 +1165,63 @@ function celebrate(before){
 // ---- 試合のふり返り ----
 function openMatch(id, pre){
   if(id && !isPlayer()){ openStamp(id); return; }
-  const x = id? S.items[id] : Object.assign({date:today(),opp:'',event:'',us:'',them:'',min:'',pos:'',goals:'',assists:'',rate:3,good:'',bad:'',next:''}, pre||{});
-  // 直近のチーム予定から大会名を候補に
-  const sug = events(addDays(today(),-3), today()).filter(e=>isMatchLike(e.title)).map(e=>e.title);
+  const x = id? S.items[id] : Object.assign({date:today(),opp:'',event:'',us:'',them:'',pos:'',goals:0,assists:0,rate:0,skills:{},good:'',bad:'',next:''}, pre||{});
+  x.skills=x.skills||{};
+  // 最近2週間の試合（チームの予定と自分で入れた試合）
+  const ms = events(addDays(today(),-14), today()).filter(e=>e.kind==='match'||isMatchLike(e.title));
+  const seen=new Set(); const cands=ms.reverse().filter(e=>{ const k=e.date+e.title; if(seen.has(k)) return false; seen.add(k); return true; });
+  // 今の課題（このふり返りで点数をつける。前のカードはこの試合より前にできたもの）
+  const ai = all('issue').filter(i=>(i.status!=='done' || (i.scores||[]).some(s=>s.matchId===x.id)) && (!i.from || i.from!==x.id) && (i.date||'')<=x.date);
+  const curScore=i=>((i.scores||[]).find(s=>s.matchId===x.id)||{}).score||0;
+  const r5=(key,v)=>`<div class="rate5" data-k="${key}">${[1,2,3,4,5].map(n=>`<button data-n="${n}" class="${v===n?'on':''}">${n}</button>`).join('')}</div>`;
   openSheet(`<h3>${id?'ふり返りを直す':'試合をふり返る'}<button onclick="closeSheet()">✕</button></h3>
+    ${!id&&cands.length?`<label>どの試合？</label><div class="pickmatch" id="mPick">${cands.map((e,k)=>`<button data-k="${k}" class="${x.event===e.title&&x.date===e.date?'on':''}">${md(e.date)} <b>${esc(e.title)}</b></button>`).join('')}</div>`:''}
     <div class="grid2"><div><label>日にち</label><input type="date" id="mDate" value="${x.date}"></div>
-    <div><label>大会・試合名</label><input id="mEvent" list="mEvList" value="${esc(x.event)}"><datalist id="mEvList">${sug.map(s=>`<option value="${esc(s)}">`).join('')}</datalist></div></div>
-    <label>相手</label><input id="mOpp" value="${esc(x.opp)}">
-    <label>スコア（自分のチーム − 相手）</label>
-    <div class="row"><input type="number" inputmode="numeric" id="mUs" value="${x.us}" placeholder="0"><div style="flex:none">−</div><input type="number" inputmode="numeric" id="mThem" value="${x.them}" placeholder="0"></div>
-    <div class="grid3"><div><label>出た時間(分)</label><input type="number" inputmode="numeric" id="mMin" value="${x.min}"></div>
-    <div><label>ゴール</label><input type="number" inputmode="numeric" id="mGoals" value="${x.goals}"></div>
-    <div><label>アシスト</label><input type="number" inputmode="numeric" id="mAs" value="${x.assists}"></div></div>
-    <label>ポジション</label><input id="mPos" value="${esc(x.pos)}" placeholder="FW、右サイドなど">
-    <label>自分の点数</label><div class="row stars" id="mRate">${[1,2,3,4,5].map(n=>`<button data-n="${n}" class="${n<=x.rate?'on':''}">⭐</button>`).join('')}</div>
+    <div><label>大会・試合名</label><input id="mEvent" value="${esc(x.event)}"></div></div>
+    ${ai.length?`<div class="card accent" style="box-shadow:none;margin-top:14px"><h2>🎯 今の課題、今日はどれくらいできた？</h2>
+      ${ai.map(i=>`<div style="margin-top:10px"><div style="font-weight:bold;font-size:14px">${esc(i.title)}</div>${r5('iss:'+i.id,curScore(i))}</div>`).join('')}
+      <p class="muted" style="margin:8px 0 0">1=できなかった　5=ばっちり。5を2回とると克服！</p></div>`:''}
+    <label>自分の点数</label>${r5('rate',+x.rate||0)}
+    <label>プレーの点数（つけたいものだけ）</label>
+    ${SKILLS.map(k=>`<div class="skill"><div class="n">${k.n}</div>${r5('sk:'+k.id,+x.skills[k.id]||0)}</div>`).join('')}
     <label>◎ よかったこと</label><textarea id="mGood">${esc(x.good)}</textarea>
-    <label>△ できなかったこと・課題</label><textarea id="mBad" placeholder="左足のパスがずれた など">${esc(x.bad)}</textarea>
-    <label>→ 次にやること</label><textarea id="mNext">${esc(x.next)}</textarea>
+    <label>△ 課題（1行に1つ。課題カードになって、練習につながります）</label><textarea id="mBad" placeholder="左足のパスがずれた">${esc(x.bad)}</textarea>
+    <label>→ 次にやること</label><textarea id="mNext" placeholder="左足のインサイドパスを毎日50本">${esc(x.next)}</textarea>
+    <details style="margin-top:14px"><summary class="muted" style="font-weight:bold">相手・スコア・ポジション・ゴール（書かなくてもOK）</summary>
+      <label>相手</label><input id="mOpp" value="${esc(x.opp)}">
+      <label>スコア（自分のチーム − 相手）</label>
+      <div class="row"><input type="number" inputmode="numeric" id="mUs" value="${x.us}" placeholder="-"><div style="flex:none">−</div><input type="number" inputmode="numeric" id="mThem" value="${x.them}" placeholder="-"></div>
+      <label>ポジション</label><input id="mPos" value="${esc(x.pos)}" placeholder="FW、右サイドなど">
+      <div class="grid2"><div><label>ゴール</label><div class="counter" data-c="goals"><button>−</button><b>${+x.goals||0}</b><button>＋</button></div></div>
+      <div><label>アシスト</label><div class="counter" data-c="assists"><button>−</button><b>${+x.assists||0}</b><button>＋</button></div></div></div>
+    </details>
     <button class="btn gold" style="margin-top:14px" id="mSave">保存</button>
     ${id?`<button class="btn danger" style="margin-top:8px" onclick="if(confirm('このふり返りを消しますか？')){del('${id}');closeSheet()}">消す</button>`:''}`);
-  let rate=x.rate;
-  $('mRate').querySelectorAll('button').forEach(b=>b.onclick=()=>{ rate=+b.dataset.n; $('mRate').querySelectorAll('button').forEach(z=>z.classList.toggle('on',+z.dataset.n<=rate)); });
+  if(x.us||x.them||x.opp||x.pos||+x.goals||+x.assists) $('sheet').querySelector('details').open=true;
+  const vals={}; // rate / sk:xx / iss:xx
+  $('sheet').querySelectorAll('.rate5').forEach(g=>{
+    const k=g.dataset.k; const on=g.querySelector('.on'); vals[k]=on?+on.dataset.n:0;
+    g.querySelectorAll('button').forEach(b=>b.onclick=()=>{ const n=+b.dataset.n; vals[k]=(vals[k]===n)?0:n; g.querySelectorAll('button').forEach(z=>z.classList.toggle('on',+z.dataset.n===vals[k])); });
+  });
+  const cnt={goals:+x.goals||0,assists:+x.assists||0};
+  $('sheet').querySelectorAll('.counter').forEach(c=>{ const k=c.dataset.c, [mi,pl]=c.querySelectorAll('button');
+    mi.onclick=()=>{ cnt[k]=Math.max(0,cnt[k]-1); c.querySelector('b').textContent=cnt[k]; };
+    pl.onclick=()=>{ cnt[k]++; c.querySelector('b').textContent=cnt[k]; }; });
+  if($('mPick')) $('mPick').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    const e=cands[+b.dataset.k]; $('mDate').value=e.date; $('mEvent').value=e.title;
+    $('mPick').querySelectorAll('button').forEach(z=>z.classList.toggle('on',z===b)); });
   $('mSave').onclick=()=>{
     const before=statsAll();
+    const skills={}; SKILLS.forEach(k=>{ if(vals['sk:'+k.id]) skills[k.id]=vals['sk:'+k.id]; });
     const it = Object.assign(id?S.items[id]:{id:uid(),type:'match',created:nowISO()},{
-      date:val('mDate')||today(), event:val('mEvent'), opp:val('mOpp'), us:val('mUs'), them:val('mThem'), min:val('mMin'),
-      goals:val('mGoals'), assists:val('mAs'), pos:val('mPos'), rate, good:val('mGood'), bad:val('mBad'), next:val('mNext')});
-    put(it); closeSheet(); celebrate(before);
+      date:val('mDate')||today(), event:val('mEvent'), opp:val('mOpp'), us:val('mUs'), them:val('mThem'),
+      goals:cnt.goals, assists:cnt.assists, pos:val('mPos'), rate:vals.rate||0, skills, good:val('mGood'), bad:val('mBad'), next:val('mNext'), issuesMade:true});
+    put(it);
+    let doneN=0;
+    ai.forEach(i=>{ const v=vals['iss:'+i.id]||0; if(v!==curScore(i)) { if(scoreIssue(i,it.date,it.id,v)) doneN++; } });
+    if(it.bad) makeIssues(it);
+    closeSheet();
+    if(doneN) toast('🛡 課題を克服！すごい！'); else celebrate(before);
     if(logKind!=='match'){ logKind='match'; segSet('logKind','k','match'); }
     renderLog();
   };
@@ -1355,6 +1506,7 @@ function applyName(){
 applyName();
 function start(){
   seed();
+  setTimeout(()=>{ try{ migrateIssues(); }catch(e){} }, 1500);
   $('setup').classList.add('hide'); $('app').classList.remove('hide');
   render(); go('home'); sync();
   idbGet('bg').then(applyPhoto).catch(()=>{});
