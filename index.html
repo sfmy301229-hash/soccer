@@ -228,6 +228,20 @@ nav button.on::before{content:"";position:absolute;top:0;left:28%;right:28%;heig
 .hbar .bar{flex:1}
 .hbar .v{width:48px;text-align:right;color:var(--text-sub);font-family:var(--font-num);font-weight:bold}
 
+/* ---- 練習の計画 ---- */
+.today-plan{display:flex;gap:12px;align-items:center}
+.today-plan .big{font-size:34px}
+.today-plan .b{flex:1;min-width:0}
+.today-plan .t{font-weight:900;font-size:var(--font-medium)}
+.wkrow{padding:12px 0;border-top:1px solid var(--border-color)}
+.wkrow:first-of-type{border-top:0}
+.wkrow .h{display:flex;align-items:center;gap:10px}
+.wkrow .h b{width:30px;font-size:var(--font-large);font-family:var(--font-num)}
+.wkrow .h .seg{flex:1}
+.wkrow .fixed{font-size:11px;color:var(--text-sub);margin:4px 0 0 40px}
+.wkrow .opt{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:6px;margin:8px 0 0 40px}
+.wkrow .opt input,.wkrow .opt select{padding:9px 8px;font-size:14px}
+
 /* ---- 課題カード ---- */
 .issue{display:flex;gap:12px;align-items:center;padding:12px;border-radius:var(--radius-medium);background:var(--bg-card-light);margin-top:var(--space-sm);border-left:4px solid var(--color-barca-red)}
 .issue .sc{width:46px;height:46px;border-radius:50%;flex:none;display:grid;place-items:center;font-family:var(--font-num);font-weight:900;font-size:20px;background:var(--gradient-barca)}
@@ -341,6 +355,7 @@ input[type=checkbox]{width:22px!important;height:22px;padding:0;vertical-align:m
   <!-- ホーム -->
   <section class="page on" id="p-home">
     <div class="card hero-card" id="homeGoal"></div>
+    <div class="card" id="homePlan2"></div>
     <div class="card accent" id="homeIssues"></div>
     <div class="stats" id="homeStats"></div>
     <div class="card only-player" id="homeQuick"></div>
@@ -366,6 +381,7 @@ input[type=checkbox]{width:22px!important;height:22px;padding:0;vertical-align:m
       </div>
     </div>
     <button class="btn blue" id="btnAddEvent">＋ 予定を入れる</button>
+    <button class="btn gold" id="btnPlanWeek" style="margin-top:10px">🗓 練習の計画（する日・休む日）</button>
     <div class="row" style="margin-top:10px"><button class="btn ghost small" id="btnShowHidden">外した予定も見る</button><button class="btn ghost small" id="btnRule">出ない予定のルール</button></div>
     <p class="muted" style="margin-top:10px">チームの予定はチームのカレンダーから自動で入ります。チームの予定はタップすると「休み」にしたり、自分用に時間やメモを変えたりできます。</p>
   </section>
@@ -578,7 +594,11 @@ function practiceDays(withRest){
   return new Set(all('practice').filter(p=>withRest||p.cat!=='rest').map(p=>p.date));
 }
 function streakInfo(){
-  const days = [...practiceDays(true)].sort();
+  const set0=practiceDays(true);
+  // 計画した休みの日（今日まで）も連続に数える
+  const first=[...set0].sort()[0];
+  if(first){ let d=first; const t=today(); let g=0; while(d<=t && g++<800){ const pl=planFor(d); if(pl && pl.on===false) set0.add(d); d=addDays(d,1); } }
+  const days = [...set0].sort();
   const realDays = practiceDays().size;
   let best=0, cur=0, prev=null;
   days.forEach(d=>{ cur = (prev && diffDays(d,prev)===1) ? cur+1 : 1; best=Math.max(best,cur); prev=d; });
@@ -672,8 +692,57 @@ function events(from,to,opt){
       }
     } else if(e.date>=from && e.date<=to) list.push(Object.assign({src:'self'},e));
   });
+  if(!(opt&&opt.noPlan)) planEvents(from,to).forEach(e=>list.push(e));
   return list.sort((a,b)=>(a.date+(a.start||'00:00')).localeCompare(b.date+(b.start||'00:00')));
 }
+/* =========================================================
+   練習の計画（曜日ごとの型＋日ごとの変更。家族で共有）
+   ========================================================= */
+const PLAN_ID='cfg-plan';
+function planCfg(){ const p=S.items[PLAN_ID]; return Object.assign({week:{},days:{}}, p&&!p.deleted?JSON.parse(JSON.stringify(p)):{}); }
+function savePlan(p){ if(!p.since) p.since=today(); const old=addDays(today(),-60); Object.keys(p.days).forEach(d=>{ if(d<old) delete p.days[d]; }); put(Object.assign({id:PLAN_ID,type:'config'},p)); }
+function planFor(date){
+  const p=planCfg(); if(p.days[date]) return Object.assign({from:'day'},p.days[date]);
+  if(!p.since || date<p.since) return null; // 計画を作る前の日には出さない
+  const w=p.week[new Date(date+'T00:00').getDay()]; return w&&w.on!=null? Object.assign({from:'week'},w) : null;
+}
+const CORE=['dribble','kick','trap','shoot','lift','1v1'];
+function planMenu(date,pl){
+  if(pl.cat && pl.cat!=='auto'){ const c=CAT[pl.cat]||CAT.other; return {cat:pl.cat,label:c.n,e:c.e}; }
+  const n=Math.abs(diffDays(date,'2026-01-05'));
+  const iss=activeIssues().filter(i=>i.cat);
+  if(iss.length){ const i=iss[n%iss.length]; return {cat:i.cat,label:i.title,e:'🎯',issue:i.id}; }
+  // 課題がないときは、最近少ない練習から
+  const from=addDays(date,-14), cnt={}; CORE.forEach(c=>cnt[c]=0);
+  // その日より前の記録だけで決める（その日に練習しても中身が変わらないように）
+  all('practice').filter(p=>p.date>=from && p.date<date && cnt[p.cat]!=null).forEach(p=>cnt[p.cat]+=(+p.min||10));
+  const order=CORE.slice().sort((a,b)=>cnt[a]-cnt[b]||CORE.indexOf(a)-CORE.indexOf(b));
+  const c=order[n%2]; return {cat:c,label:CAT[c].n,e:CAT[c].e};
+}
+function endTime(t,min){ if(!t) return ''; const m=toMin(t)+(+min||30); return pad(Math.floor(m/60)%24)+':'+pad(m%60); }
+function planEvents(from,to){
+  const out=[]; let d=from; let guard=0;
+  while(d<=to && guard++<800){
+    const pl=planFor(d);
+    if(pl){
+      if(pl.on){ const m=planMenu(d,pl); out.push({src:'plan',kind:'self',date:d,start:pl.time||'',end:pl.time?endTime(pl.time,pl.min):'',allDay:!pl.time,
+        title:`自主練: ${m.label} ${pl.min||30}分`,menu:m,min:+pl.min||30}); }
+      else out.push({src:'plan',kind:'rest',restPlan:true,date:d,allDay:true,title:'休み（計画）'});
+    }
+    d=addDays(d,1);
+  }
+  return out;
+}
+// Googleカレンダーに写す分（これから14日）。中身が変わったときだけ保存する
+function syncPlanNext(){
+  if(!S.cfg) return;
+  const t=today();
+  const list=planEvents(t,addDays(t,13)).filter(e=>!e.restPlan).map(e=>({date:e.date,start:e.start,end:e.end,title:e.title}));
+  const cur=S.items['cfg-plan-next'];
+  const js=JSON.stringify(list);
+  if(!cur || cur.deleted || JSON.stringify(cur.list)!==js) put({id:'cfg-plan-next',type:'config',list});
+}
+
 function isMatchLike(t){ return /カップ|大会|試合|リーグ|杯|vs|VS|交流|TRM|トレーニングマッチ|FES|フェス|決勝/.test(t||''); }
 
 /* =========================================================
@@ -737,6 +806,86 @@ function openIssue(id){
   if($('iDone')) $('iDone').onclick=()=>{ const before=statsAll(); i.status='done'; i.doneAt=today(); put(i); closeSheet(); celebrate(before); };
   if($('iBack')) $('iBack').onclick=()=>{ i.status='active'; put(i); closeSheet(); };
   $('iDel').onclick=()=>{ if(confirm('この課題を消しますか？')){ del(id); closeSheet(); } };
+}
+function renderTodayPlan(){
+  const t=today(), pl=planFor(t), box=$('homePlan2');
+  const done=all('practice').filter(p=>p.date===t && p.cat!=='team' && p.cat!=='rest');
+  if(!pl){
+    box.classList.toggle('hide',!isPlayer());
+    box.innerHTML=`<h2>🗓 今日の自主練</h2><div class="muted">「する日」と「休む日」を決めると、ここに今日やることが出ます。</div><button class="btn ghost small" style="margin-top:10px" onclick="openPlanWeek()">練習の計画をつくる</button>`;
+    return;
+  }
+  box.classList.remove('hide');
+  if(!pl.on){ box.innerHTML=`<h2>🗓 今日の自主練</h2><div class="today-plan"><div class="big">😴</div><div class="b"><div class="t">今日は休みの日</div><div class="s muted">しっかり休むのも練習のうち。連続日数は切れません。</div></div></div>`; return; }
+  const m=planMenu(t,pl), mins=+pl.min||30;
+  const iss=m.issue?S.items[m.issue]:null;
+  box.innerHTML=`<h2>🗓 今日の自主練 <button class="more" onclick="openPlanDay('${t}')">変える</button></h2>
+    <div class="today-plan"><div class="big">${m.e}</div><div class="b"><div class="t">${esc(m.label)} ${mins}分</div>
+    <div class="s muted">${pl.time?pl.time+'から':'時間は自由'}${iss?' ・ 課題の練習':''}${iss&&iss.next?' ・ '+esc(iss.next):''}</div></div></div>
+    ${done.length?`<div class="tip"><div class="e">✅</div><div class="x">今日は${done.map(p=>CAT[p.cat].n).join('・')}をやったよ</div></div>`
+      : isPlayer()?`<button class="btn gold" style="margin-top:10px" onclick="planDone()">✅ やった！（${mins}分で記録）</button>`:''}`;
+}
+function planDone(){
+  const t=today(), pl=planFor(t); if(!pl||!pl.on) return;
+  const m=planMenu(t,pl);
+  quickAdd({cat:m.cat,min:+pl.min||30,note:'計画の自主練',issues:m.issue?[m.issue]:undefined});
+}
+function openPlanDay(date){
+  const pl=planFor(date), p=planCfg(), w=p.week[new Date(date+'T00:00').getDay()];
+  const cur=p.days[date]||null, base=pl||{on:true,time:'17:00',min:30,cat:'auto'};
+  const fixed=events(date,date,{noPlan:true}).map(e=>e.title+(e.start?' '+e.start:'')).join('、');
+  openSheet(`<h3>${md(date)}の自主練<button onclick="closeSheet()">✕</button></h3>
+    ${fixed?`<p class="muted">この日の予定: ${esc(fixed)}</p>`:''}
+    <p class="muted">${cur?'この日だけ変えています。':w&&w.on!=null?'週の計画どおりです。':'週の計画はまだありません。'}</p>
+    <div class="seg" id="pdOn"><button data-v="1" class="${!pl||pl.on?'on':''}">する</button><button data-v="0" class="${pl&&!pl.on?'on':''}">休み</button></div>
+    <div id="pdOpt"><div class="grid3"><div><label>何時から</label><input type="time" id="pdTime" value="${esc(base.time||'')}"></div>
+    <div><label>何分</label><input type="number" inputmode="numeric" id="pdMin" value="${base.min||30}"></div>
+    <div><label>中身</label><select id="pdCat"><option value="auto">おまかせ</option>${CATS.filter(c=>!['rest','team'].includes(c.id)).map(c=>`<option value="${c.id}" ${base.cat===c.id?'selected':''}>${c.e} ${c.n}</option>`).join('')}</select></div></div>
+    <p class="muted">おまかせは、課題カードから中身を決めます（課題がないときは最近少ない練習）。</p></div>
+    <button class="btn gold" style="margin-top:12px" id="pdSave">この日はこれにする</button>
+    ${cur?`<button class="btn ghost" style="margin-top:8px" id="pdReset">週の計画にもどす</button>`:''}`);
+  segBind('pdOn');
+  const upd=()=>$('pdOpt').classList.toggle('hide',segPick('pdOn','v')==='0'); $('pdOn').querySelectorAll('button').forEach(b=>b.addEventListener('click',upd)); upd();
+  $('pdSave').onclick=()=>{ const q=planCfg();
+    q.days[date]= segPick('pdOn','v')==='0' ? {on:false} : {on:true,time:val('pdTime'),min:+val('pdMin')||30,cat:$('pdCat').value};
+    savePlan(q); closeSheet(); toast(md(date)+'の自主練を決めました'); };
+  if($('pdReset')) $('pdReset').onclick=()=>{ const q=planCfg(); delete q.days[date]; savePlan(q); closeSheet(); toast('週の計画にもどしました'); };
+}
+function openPlanWeek(){
+  const p=planCfg();
+  // 曜日ごとの決まった予定（次の4週から代表を1つ）
+  // 4週のうち2回以上ある予定だけを「この曜日の決まった予定」とする（1回だけの合宿などは入れない）
+  const fixedOf=wd=>{ const cnt={}; for(let k=0;k<28;k++){ const d=addDays(today(),k); if(new Date(d+'T00:00').getDay()!==wd) continue;
+    const seen=new Set(); events(d,d,{noPlan:true}).forEach(e=>{ if(e.date!==d) return; if(e.src==='team'&&!isMatchLike(e.title)) seen.add('チーム練習'); if(e.kind==='lesson') seen.add(e.title+' '+(e.start||'')); });
+    seen.forEach(x=>cnt[x]=(cnt[x]||0)+1); } return Object.keys(cnt).filter(x=>cnt[x]>=2).join('・'); };
+  const order=[1,2,3,4,5,6,0];
+  openSheet(`<h3>練習の計画<button onclick="closeSheet()">✕</button></h3>
+    <p class="muted">曜日ごとに、自主練を「する」か「休み」かを決めます。決めた自主練は、Googleカレンダー「${esc(S.cfg.player)}のサッカー」にも入ります。</p>
+    <button class="btn ghost small" id="pwSuggest">おすすめで埋める</button>
+    <div id="pwRows">${order.map(wd=>{ const w=p.week[wd]||{}; const st=w.on==null?'':w.on?'1':'0';
+      return `<div class="wkrow" data-wd="${wd}"><div class="h"><b>${W[wd]}</b><div class="seg">
+        <button data-v="1" class="${st==='1'?'on':''}">する</button><button data-v="0" class="${st==='0'?'on':''}">休み</button><button data-v="" class="${st===''?'on':''}">決めない</button></div></div>
+        ${fixedOf(wd)?`<div class="fixed">この曜日: ${esc(fixedOf(wd))}</div>`:''}
+        <div class="opt ${st==='1'?'':'hide'}"><input type="time" value="${esc(w.time||'17:00')}"><input type="number" inputmode="numeric" value="${w.min||30}" placeholder="分">
+        <select><option value="auto">おまかせ</option>${CATS.filter(c=>!['rest','team'].includes(c.id)).map(c=>`<option value="${c.id}" ${w.cat===c.id?'selected':''}>${c.e} ${c.n}</option>`).join('')}</select></div></div>`; }).join('')}</div>
+    <button class="btn gold" style="margin-top:14px" id="pwSave">保存</button>`);
+  const rows=[...$('pwRows').querySelectorAll('.wkrow')];
+  const setRow=(r,v)=>{ r.querySelectorAll('.seg button').forEach(b=>b.classList.toggle('on',b.dataset.v===v)); r.querySelector('.opt').classList.toggle('hide',v!=='1'); };
+  rows.forEach(r=>r.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>setRow(r,b.dataset.v)));
+  $('pwSuggest').onclick=()=>{
+    // チーム練習の日は休み、それ以外はする。公文の日は公文のあと19:15から20分、ほかは17:00から30分。日曜は休み
+    rows.forEach(r=>{ const wd=+r.dataset.wd, f=fixedOf(wd);
+      if(f.includes('チーム練習') || wd===0){ setRow(r,'0'); return; }
+      setRow(r,'1'); const [ti,mi]=r.querySelectorAll('.opt input');
+      if(f.includes('公文')){ ti.value='19:15'; mi.value=20; } else { ti.value='17:00'; mi.value=30; } });
+    toast('おすすめを入れました。直してから保存してね');
+  };
+  $('pwSave').onclick=()=>{
+    const q=planCfg(); q.week={};
+    rows.forEach(r=>{ const v=(r.querySelector('.seg .on')||{}).dataset?.v||''; if(v==='') return;
+      const [ti,mi]=r.querySelectorAll('.opt input'); q.week[r.dataset.wd]= v==='0'?{on:false}:{on:true,time:ti.value,min:+mi.value||30,cat:r.querySelector('.opt select').value}; });
+    savePlan(q); closeSheet(); toast('練習の計画を保存しました');
+  };
 }
 function renderIssues(){
   const ai=activeIssues();
@@ -817,7 +966,8 @@ function toMin(s){ if(!s) return null; const [h,m]=s.split(':').map(Number); ret
 function todaySlot(){
   const t=today(); const wd=new Date().getDay(); const nowM=new Date().getHours()*60+new Date().getMinutes();
   if(all('practice').some(p=>p.date===t)) return null; // 今日はもう記録あり
-  const ev=events(t,t);
+  if(planFor(t)) return null; // 計画がある日はホームの「今日の自主練」に出す
+  const ev=events(t,t,{noPlan:true});
   const team=ev.filter(e=>e.src==='team');
   if(team.some(e=>isMatchLike(e.title))) return null; // 試合の日は別の提案
   if(team.length){
@@ -843,6 +993,7 @@ function render(){
   document.querySelectorAll('.only-player').forEach(el=>el.classList.toggle('hide',!isPlayer()));
   $('hdWho').textContent = (S.cfg.player||'')+(S.cfg.number?' #'+S.cfg.number:'')+' ・ '+md(today());
   renderHome(); renderPlan(); renderLog(); renderGoals(); renderGrow();
+  clearTimeout(render._pn); render._pn=setTimeout(syncPlanNext,500);
 }
 
 let ringN=0;
@@ -875,6 +1026,7 @@ function renderHome(){
       ${isPlayer()?'<button class="btn gold" style="margin-top:14px;position:relative;width:auto;display:inline-block;padding:12px 20px" onclick="openGoal()">🎯 大きな目標をつくる</button>':''}`;
   }
   renderIssues();
+  renderTodayPlan();
   const s = statsAll();
   const wk = all('practice').filter(p=>p.date>=weekStart(today())).reduce((a,p)=>a+(+p.min||0),0);
   $('homeStats').innerHTML = `
@@ -941,12 +1093,12 @@ function heroDeco(){ return PLAYER_SVG + (S.cfg.number?`<div class="num">${esc(S
 function markSeen(){ all('reaction').forEach(r=>S.seen[r.id]=1); save(); render(); }
 
 function eventRow(e){
-  let kind = e.src==='team' ? (isMatchLike(e.title)?'match':'team') : (e.kind==='match'?'match':e.kind==='lesson'?'lesson':'self');
+  let kind = e.src==='team' ? (isMatchLike(e.title)?'match':'team') : (e.kind==='match'?'match':e.kind==='lesson'?'lesson':e.kind==='rest'?'rest':'self');
   if(e.hidden) kind='rest';
-  const label = {team:'チーム',self:'自主練',match:'試合',lesson:'習い事',rest:'休み'}[kind];
+  const label = e.src==='plan' ? (e.restPlan?'休み':'計画') : {team:'チーム',self:'自主練',match:'試合',lesson:'習い事',rest:'休み'}[kind];
   const time = e.allDay?(e.endDate&&e.endDate>e.date?'〜'+md(e.endDate):'終日'):((e.start||'')+(e.end?'〜'+e.end:''));
   EVREG.push(e); const click=` onclick="evTap(${EVREG.length-1})"`;
-  const icon = e.kind==='lesson'?'📚':kind==='match'?'🏆':kind==='team'?'👥':'⭐';
+  const icon = e.restPlan?'😴':e.src==='plan'?(e.menu&&e.menu.e||'⭐'):e.kind==='lesson'?'📚':kind==='match'?'🏆':kind==='team'?'👥':'⭐';
   return `<div class="item"${click} style="${e.hidden?'opacity:.5':''}"><div class="ic ${kind}">${e.hidden?'💤':icon}</div><div class="body">
     <div class="t">${esc(e.title)}</div><div class="s"><span class="tag ${kind}">${label}</span>${md(e.date)} ${esc(time)}${e.place?' ・ '+esc(e.place):''}</div>
     ${e.hidden?`<div class="s">${esc(e.hidden)}</div>`:''}${e.changed?`<div class="s">✏️ 自分用に変更</div>`:''}
@@ -958,6 +1110,7 @@ function evTap(n){
   const e=EVREG[n]; if(!e) return;
   // 予定は選手も見守る人も、追加・直し・休み・消すができる
   if(e.src==='team') openTeam(teamKey(e));
+  else if(e.src==='plan') openPlanDay(e.date);
   else openEvent(e._base||e.id, e.date);
 }
 function matchBtn(e){ // 試合の日以降なら「ふり返りを書く」
@@ -973,7 +1126,7 @@ function renderCal(){
   const first=calMonth+'-01', start=addDays(first,-((new Date(first+'T00:00').getDay()+6)%7));
   const evs=events(start,addDays(start,41),{withHidden:true});
   const byDay={}; evs.forEach(e=>{
-    const kind=e.hidden?'rest':e.src==='team'?(isMatchLike(e.title)?'match':'team'):(e.kind==='match'?'match':e.kind==='lesson'?'lesson':'self');
+    const kind=(e.hidden||e.restPlan)?'rest':e.src==='team'?(isMatchLike(e.title)?'match':'team'):(e.kind==='match'?'match':e.kind==='lesson'?'lesson':'self');
     // 何日かにまたがる予定は毎日に点を出す
     let d=e.date; const end=(e.endDate&&e.endDate>e.date)?e.endDate:e.date;
     while(d<=end){ (byDay[d]=byDay[d]||[]).push(kind); d=addDays(d,1); }
@@ -982,7 +1135,7 @@ function renderCal(){
   let h=['月','火','水','木','金','土','日'].map((w,i)=>`<div class="wd ${i===6?'sun':i===5?'sat':''}">${w}</div>`).join('');
   for(let i=0;i<42;i++){
     const d=addDays(start,i); if(i>=35 && d.slice(0,7)!==calMonth) break;
-    const ks=(byDay[d]||[]).filter(k=>k!=='done'&&(showHidden||k!=='rest'));
+    const ks=(byDay[d]||[]).filter(k=>k!=='done');
     h+=`<button class="cday ${d.slice(0,7)!==calMonth?'out':''} ${d===today()?'today':''} ${d===selDay?'sel':''}" onclick="pickDay('${d}')">${+d.slice(8)}
       <div class="dots">${ks.slice(0,4).map(k=>`<i class="dot ${k}"></i>`).join('')}${(byDay[d]||[]).includes('done')?'<span style="font-size:9px">✅</span>':''}</div></button>`;
   }
@@ -990,7 +1143,7 @@ function renderCal(){
   const list=events(selDay,selDay,{withHidden:showHidden}); // 何日かにまたがる予定も入る
   $('calDay').innerHTML=`<div class="daylabel">${md(selDay)}${selDay===today()?' きょう':''}</div>`+
     (list.length? list.map(eventRow).join('') : '<div class="empty">予定はありません</div>')+
-    `<button class="btn ghost small" style="margin-top:8px" onclick="openEvent(null,'${selDay}')">＋ この日に予定を入れる</button>`;
+    `<div class="row" style="margin-top:8px"><button class="btn ghost small" onclick="openEvent(null,'${selDay}')">＋ この日に予定を入れる</button><button class="btn ghost small" onclick="openPlanDay('${selDay}')">🗓 この日の自主練</button></div>`;
 }
 function pickDay(d){ selDay=d; renderCal(); }
 let planRange=14;
@@ -1417,7 +1570,12 @@ function openSettings(){
     <button class="btn gold" style="margin-top:14px" id="cSave">保存</button>
     <div class="grid2" style="margin-top:14px"><button class="btn ghost" id="cExport">バックアップを保存</button>
     <label class="btn ghost" style="margin:0;color:#fff">バックアップを読む<input type="file" accept=".json,application/json" id="cImport" class="hide"></label></div>
-    <p class="muted">共有をしていないときは、データはこのスマホの中だけにあります。機種変更の前にはバックアップを保存してください。</p>`);
+    <p class="muted">共有をしていないときは、データはこのスマホの中だけにあります。機種変更の前にはバックアップを保存してください。</p>
+    <div class="card" style="box-shadow:none;margin-top:14px"><h2>🔔 通知の時間を変えるには</h2>
+      <div class="muted" style="line-height:1.8">通知はGoogleカレンダーのアプリから届きます。時間は、それぞれのスマホで決めます。<br>
+      <b>Android:</b> Googleカレンダー → 左上の ☰ → 設定 →「${esc(S.cfg.player)}のサッカー」→「時間のある予定の通知」「終日の予定の通知」<br>
+      <b>iPhone:</b> Googleカレンダー → 左上の ☰ → 設定（歯車）→「${esc(S.cfg.player)}のサッカー」→ 同じ2つ<br>
+      チーム予定・公文・自主練の計画は、みんなこの2つの時間で知らせます。</div></div>`);
   segBind('cRole');
   $('cPhoto').onchange=e=>{ const f=e.target.files[0]; if(f) setPhoto(f); };
   $('cPhotoOff').onclick=()=>{ idbSet('bg',null); applyPhoto(null); toast('写真を外しました'); };
@@ -1470,6 +1628,7 @@ $('calPrev').onclick=()=>{ const [y,m]=calMonth.split('-').map(Number); const d=
 $('calNext').onclick=()=>{ const [y,m]=calMonth.split('-').map(Number); const d=new Date(y,m,1); calMonth=d.getFullYear()+'-'+pad(d.getMonth()+1); renderCal(); };
 $('btnShowHidden').onclick=()=>{ showHidden=!showHidden; $('btnShowHidden').textContent=showHidden?'外した予定を隠す':'外した予定も見る'; renderPlan(); };
 $('btnRule').onclick=()=>openRule();
+$('btnPlanWeek').onclick=()=>openPlanWeek();
 $('btnAddGoal').onclick=()=>openGoal();
 $('btnSettings').onclick=openSettings;
 $('btnSync').onclick=()=>{ sync(); };
@@ -1499,6 +1658,8 @@ const SEEDS=[
 function seed(){
   // 一度消したものは戻さない（消した記録が残るため）
   SEEDS.forEach(x=>{ if(!S.items[x.id]) S.items[x.id]=Object.assign({updatedAt:'2026-12-22T00:00:00.000Z',by:'seed'},x); });
+  // 選手の端末から一度だけ、Googleカレンダー用に送る
+  if(S.cfg && S.cfg.role==='player' && !S.seedPushed){ SEEDS.forEach(x=>{ if(S.items[x.id] && !S.items[x.id].deleted) S.pending[x.id]=1; }); S.seedPushed=true; }
   save();
 }
 function applyName(){
