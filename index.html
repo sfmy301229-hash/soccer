@@ -269,13 +269,15 @@ nav button.on::before{content:"";position:absolute;top:0;left:28%;right:28%;heig
 .dot{width:7px;height:7px;border-radius:50%}
 .dot.team{background:#3D8BFF}.dot.match{background:#E0306A}.dot.lesson{background:var(--color-purple)}.dot.self{background:var(--color-gold)}.dot.rest{background:var(--color-gray)}
 .legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;font-size:11px;color:var(--text-sub)}
-.legend span{display:inline-flex;align-items:center;gap:4px}
+.legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+input[type=checkbox]{width:22px!important;height:22px;padding:0;vertical-align:middle;accent-color:var(--color-gold);margin:0 6px 0 0}
 
 /* ---- 提案 ---- */
+#homeQuick .btn{font-size:14px;min-height:48px;padding:10px 8px;line-height:1.35}
 .tip{display:flex;gap:10px;padding:12px;border-radius:var(--radius-medium);background:var(--bg-card-light);margin-top:var(--space-sm);align-items:center}
 .tip .e{font-size:22px}
-.tip .x{flex:1;font-size:13px}
-.tip button{color:var(--color-gold);font-size:var(--font-small);font-weight:bold;white-space:nowrap;padding:6px 0}
+.tip .x{flex:1;min-width:0;font-size:13px}
+.tip button{flex:none;color:var(--color-gold);font-size:var(--font-small);font-weight:bold;white-space:nowrap;padding:6px 0}
 
 /* ---- 下から出る入力画面 ---- */
 .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:none}
@@ -1076,9 +1078,9 @@ function renderGrow(){
   const bw=300/8;
   $('chWeek').innerHTML = `<svg class="chart" viewBox="0 0 300 150">${vals.map((v,i)=>{
     const h=v/mx*110, x=i*bw+6;
-    return `<rect x="${x}" y="${120-h}" width="${bw-12}" height="${h}" rx="5" fill="${i===7?'var(--color-gold)':'var(--color-barca-blue)'}"/>
+    return `<rect x="${x}" y="${120-h}" width="${bw-12}" height="${h}" rx="5" style="fill:${i===7?'var(--color-gold)':'var(--color-barca-blue)'}"/>
     <text x="${x+(bw-12)/2}" y="${115-h}" text-anchor="middle" style="fill:#fff;font-weight:bold;font-size:11px">${v||''}</text>
-    <text x="${x+(bw-12)/2}" y="138" text-anchor="middle">${md(ws[i]).replace(/\(.\)/,'')}</text>`;
+    ${i%2===1?`<text x="${x+(bw-12)/2}" y="138" text-anchor="middle">${md(ws[i]).replace(/\(.\)/,'')}</text>`:''}`;
   }).join('')}</svg>`;
   // 内わけ（4週）
   const from=addDays(today(),-27), cnt={};
@@ -1090,7 +1092,7 @@ function renderGrow(){
   // 練習した日（10週のマス）
   const days=practiceDays(); const start=addDays(weekStart(today()),-63); let cells='';
   for(let i=0;i<70;i++){ const d=addDays(start,i); const col=Math.floor(i/7), row=i%7; const on=days.has(d); const fut=d>today();
-    cells+=`<rect x="${col*28+18}" y="${row*16+2}" width="22" height="12" rx="3" fill="${fut?'transparent':on?'var(--color-gold)':'rgba(255,255,255,.08)'}"/>`; }
+    cells+=`<rect x="${col*28+18}" y="${row*16+2}" width="22" height="12" rx="3" style="fill:${fut?'transparent':on?'var(--color-gold)':'rgba(255,255,255,.08)'}"/>`; }
   $('chHeat').innerHTML = `<svg class="chart" viewBox="0 0 300 118">${['月','火','水','木','金','土','日'].map((x,i)=>`<text x="0" y="${i*16+12}">${x}</text>`).join('')}${cells}</svg>`;
   // バッジ
   const s=statsAll(); const got=BADGES.filter(b=>b.f(s));
@@ -1169,7 +1171,8 @@ function openMatch(id, pre){
   x.skills=x.skills||{};
   // 最近2週間の試合（チームの予定と自分で入れた試合）
   const ms = events(addDays(today(),-14), today()).filter(e=>e.kind==='match'||isMatchLike(e.title));
-  const seen=new Set(); const cands=ms.reverse().filter(e=>{ const k=e.date+e.title; if(seen.has(k)) return false; seen.add(k); return true; });
+  const seen=new Set(); const cands=ms.reverse().filter(e=>{ const k=e.date+e.title; if(seen.has(k)) return false; seen.add(k);
+    return !all('match').some(m=>m.date===e.date && m.event===e.title); }); // ふり返り済みの試合は出さない
   // 今の課題（このふり返りで点数をつける。前のカードはこの試合より前にできたもの）
   const ai = all('issue').filter(i=>(i.status!=='done' || (i.scores||[]).some(s=>s.matchId===x.id)) && (!i.from || i.from!==x.id) && (i.date||'')<=x.date);
   const curScore=i=>((i.scores||[]).find(s=>s.matchId===x.id)||{}).score||0;
@@ -1361,7 +1364,7 @@ function openGoal(id){
   };
 }
 function openSmall(gid, id){
-  const x = id? S.items[id] : {title:'',metric:'max',cat:'lift',target:'',value:'',from:today(),done:false};
+  const x = id? S.items[id] : {title:'',metric:'max',cat:'lift',target:'',value:'',from:'',done:false};
   openSheet(`<h3>${id?'小さな目標を直す':'小さな目標をつくる'}<button onclick="closeSheet()">✕</button></h3>
     <p class="muted">大きな目標: ${esc(S.items[gid].title)}</p>
     <label>小さな目標</label><input id="sTitle" value="${esc(x.title)}" placeholder="例: リフティング100回">
@@ -1375,7 +1378,7 @@ function openSmall(gid, id){
       <option value="manual">自分で数字を入れる</option>
     </select>
     <div id="sAuto"><label>どの練習の記録で数える？</label><select id="sCat"><option value="">すべての練習</option>${CATS.map(c=>`<option value="${c.id}">${c.e} ${c.n}</option>`).join('')}</select>
-    <label>いつからの記録で数える？</label><input type="date" id="sFrom" value="${x.from||''}"></div>
+    <label>いつからの記録で数える？（空ならこれまでの記録を全部）</label><input type="date" id="sFrom" value="${x.from||''}"></div>
     <div id="sTargetBox"><label>目指す数</label><input type="number" inputmode="numeric" id="sTarget" value="${x.target||''}"></div>
     <div id="sManualBox"><label>今の数</label><input type="number" inputmode="numeric" id="sValue" value="${x.value||''}"></div>
     <div id="sCheckCat"><label>関係する練習（提案に使います）</label><select id="sCat2"><option value="">なし</option>${CATS.map(c=>`<option value="${c.id}">${c.e} ${c.n}</option>`).join('')}</select></div>
